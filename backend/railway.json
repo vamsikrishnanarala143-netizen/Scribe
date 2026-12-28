@@ -4,6 +4,7 @@
     "builder": "RAILPACK"
   },
   "deploy": {
+    "sleepApplication": true,
     "startCommand": "uvicorn main:app --host 0.0.0.0 --port $PORT --no-access-log",
     "healthcheckPath": "/health",
     "healthcheckTimeout": 120
