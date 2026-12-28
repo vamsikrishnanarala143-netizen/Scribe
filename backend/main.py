@@ -1,4 +1,4 @@
-import hashlib, hmac, json, os, re, time
+import hashlib, hmac, json, logging, os, re, time
 from datetime import datetime
 from urllib.parse import urlsplit
 from uuid import UUID
@@ -7,7 +7,7 @@ import httpx
 from dotenv import load_dotenv
 from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Response, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from supabase import create_client
+from supabase import PostgrestAPIError, create_client
 from pdf import build_pdf
 
 load_dotenv()
@@ -30,7 +30,11 @@ if (parts.scheme not in ("http", "https") or not parts.hostname or parts.usernam
         or parts.path or parts.query or parts.fragment or "*" in origin):
     raise RuntimeError("Set FRONTEND_ORIGIN to a single frontend origin without a path.")
 
-db = create_client(env["SUPABASE_URL"], env["SUPABASE_SECRET_KEY"])
+logger = logging.getLogger(__name__)
+supabase_key = env["SUPABASE_SECRET_KEY"].strip()
+db = create_client(env["SUPABASE_URL"].strip(), supabase_key)
+if supabase_key.startswith("sb_publishable_"):
+    logger.error("SUPABASE_SECRET_KEY contains a publishable key. Set a server secret key on Railway.")
 app = FastAPI()
 app.add_middleware(CORSMiddleware, allow_origins=[origin],
                    allow_methods=["GET", "POST", "PUT"], allow_headers=["Authorization", "Content-Type"])
@@ -99,17 +103,48 @@ def transcribe(audio: UploadFile = File(...), consent: bool = Form(...)):
         raise HTTPException(502, "Transcription service failed. Try again.")
     return {"transcript": text, "draft": draft}
 
+def query_data(query, operation: str, *, saving_visit: bool = False):
+    """Return safe errors through FastAPI so the browser can read them across origins."""
+    if supabase_key.startswith("sb_publishable_"):
+        raise HTTPException(503, "The backend needs a Supabase secret key. Check SUPABASE_SECRET_KEY.")
+    try:
+        return query.execute().data
+    except PostgrestAPIError as exc:
+        # Supabase error details can contain the whole record. Never echo or log them.
+        code = str(exc.code or "")
+        if not re.fullmatch(r"PGRST\d{3}|[0-9A-Z]{5}", code):
+            code = "unknown"
+        logger.error("Supabase error while %s (code=%s)", operation, code)
+        if code in {"PGRST301", "PGRST303"} or "invalid api key" in (exc.message or "").lower():
+            reason = "Supabase rejected the backend credentials."
+        elif code == "42501":
+            reason = "Supabase denied access (42501). Check SUPABASE_SECRET_KEY and table permissions."
+        elif code in {"PGRST204", "PGRST205", "42P01", "42703"}:
+            reason = "A required table or column is missing. Check the Supabase schema."
+        else:
+            reason = "Check the backend logs for the database error code."
+        raise HTTPException(502, f"Database error while {operation}. {reason}") from None
+    except httpx.RequestError as exc:
+        logger.error("Supabase connection error while %s (%s)", operation, type(exc).__name__)
+        detail = f"Lost the database connection while {operation}."
+        if saving_visit:
+            detail += " Check History before trying again."
+        raise HTTPException(503, detail) from None
+
 @app.get("/doctor", dependencies=[Depends(auth)])
 def get_doctor():
-    rows = db.table("doctor").select("data").execute().data
+    rows = query_data(db.table("doctor").select("data"), "loading the doctor profile")
     return rows[0]["data"] if rows else {}
 
 @app.put("/doctor", dependencies=[Depends(auth)])
 def put_doctor(data: dict):
-    db.table("doctor").upsert({"id": 1, "data": data}).execute()
+    query_data(db.table("doctor").upsert({"id": 1, "data": data}), "saving the doctor profile")
     return data
 
-@app.post("/visits", dependencies=[Depends(auth)])
+@app.post("/visits", dependencies=[Depends(auth)], responses={
+    502: {"description": "Database request failed or the saved visit ID was missing."},
+    503: {"description": "Database configuration or connectivity prevented confirmation."},
+})
 def save_visit(record: dict):
     name = str(record.get("patient", {}).get("name", "")).strip()
     if not name:
@@ -117,9 +152,15 @@ def save_visit(record: dict):
     now = datetime.now(ZoneInfo("Asia/Kolkata"))
     record["datetime"] = now.strftime("%d %b %Y, %I:%M %p IST")
     record["doctor"] = get_doctor()
-    row = db.table("visits").insert({"visit_date": now.date().isoformat(), "patient_name": name,
-        "diagnosis": str(record.get("diagnosis", "")), "record": record}).execute().data[0]
-    return {"id": row["id"]}
+    insert = db.table("visits").insert({
+        "visit_date": now.date().isoformat(), "patient_name": name,
+        "diagnosis": str(record.get("diagnosis", "")), "record": record,
+    }).select("id")
+    rows = query_data(insert, "saving the visit", saving_visit=True)
+    if not rows or not rows[0].get("id"):
+        logger.error("Supabase returned no visit ID after insert")
+        raise HTTPException(502, "Save unconfirmed. Check History before trying again.")
+    return {"id": rows[0]["id"]}
 
 @app.get("/visits", dependencies=[Depends(auth)])
 def visits(q: str = "", date: str = ""):
@@ -129,11 +170,12 @@ def visits(q: str = "", date: str = ""):
         query = query.or_(f"patient_name.ilike.%{q}%,diagnosis.ilike.%{q}%")
     if date:
         query = query.eq("visit_date", date)
-    return query.order("created_at", desc=True).limit(100).execute().data
+    return query_data(query.order("created_at", desc=True).limit(100), "loading visit history")
 
 @app.get("/visits/{visit_id}/pdf", dependencies=[Depends(auth)])
 def pdf(visit_id: UUID):
-    rows = db.table("visits").select("record").eq("id", str(visit_id)).execute().data
+    query = db.table("visits").select("record").eq("id", str(visit_id))
+    rows = query_data(query, "loading the visit for PDF")
     if not rows:
         raise HTTPException(404, "Visit not found")
     return Response(build_pdf(rows[0]["record"]), media_type="application/pdf")

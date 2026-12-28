@@ -1,5 +1,6 @@
 """Offline checks for the Railway API and the browser's cross-origin requests."""
 
+import json
 import os
 import secrets
 import unittest
@@ -57,3 +58,63 @@ class DeploymentTests(unittest.IsolatedAsyncioTestCase):
                                             files={"audio": ("test.webm", b"test", "audio/webm")})
             self.assertEqual(result.status_code, 400)
             provider.assert_not_called()
+
+    async def post_visit(self):
+        login = await self.client.post("/login", json=self.login)
+        headers = {"Origin": self.origin, "Authorization": "Bearer " + login.json()["token"]}
+        response = await self.client.post("/visits", headers=headers, json={
+            "patient": {"name": "Example"}, "transcript": "Fictional test transcript",
+        })
+        self.assertEqual(response.headers["access-control-allow-origin"], self.origin)
+        return response
+
+    async def test_doctor_permission_denied_stops_before_insert(self):
+        denied = httpx.Response(403, json={
+            "code": "42501", "message": "permission denied for table doctor",
+            "hint": "GRANT SELECT ON public.doctor TO anon;", "details": "Fictional test transcript",
+        })
+        with patch.object(httpx.HTTPTransport, "handle_request", return_value=denied) as send:
+            with self.assertLogs("main", level="ERROR") as logs:
+                result = await self.post_visit()
+        send.assert_called_once()
+        self.assertEqual(send.call_args.args[0].url.path, "/rest/v1/doctor")
+        self.assertEqual(result.status_code, 502)
+        self.assertIn("doctor profile", result.json()["detail"])
+        self.assertIn("42501", result.json()["detail"])
+        self.assertIn("42501", logs.output[0])
+        for private in ("GRANT SELECT", "Fictional test transcript"):
+            self.assertNotIn(private, result.text + str(logs.output))
+
+    async def test_publishable_key_blocked_before_database_request(self):
+        with patch("main.supabase_key", "sb_publishable_offline"):
+            with patch.object(httpx.HTTPTransport, "handle_request") as send:
+                result = await self.post_visit()
+        send.assert_not_called()
+        self.assertEqual(result.status_code, 503)
+        self.assertIn("SUPABASE_SECRET_KEY", result.json()["detail"])
+        self.assertNotIn("sb_publishable_offline", result.text)
+
+    async def test_visit_saved_with_doctor_and_id(self):
+        doctor = {"name": "Test doctor"}
+        replies = [
+            httpx.Response(200, json=[{"data": doctor}]),
+            httpx.Response(201, json=[{"id": "test-id"}]),
+        ]
+        with patch.object(httpx.HTTPTransport, "handle_request", side_effect=replies) as send:
+            result = await self.post_visit()
+        self.assertEqual(result.status_code, 200)
+        self.assertEqual(result.json(), {"id": "test-id"})
+        insert = send.call_args.args[0]
+        self.assertEqual((insert.method, insert.url.path), ("POST", "/rest/v1/visits"))
+        self.assertEqual(insert.url.params["select"], "id")
+        self.assertEqual(json.loads(insert.content)["record"]["doctor"], doctor)
+
+    async def test_visit_timeout_or_missing_id_does_not_report_success(self):
+        for reply, status in [(httpx.ReadTimeout("timeout"), 503), (httpx.Response(201, json=[]), 502)]:
+            with self.subTest(status=status):
+                replies = [httpx.Response(200, json=[]), reply]
+                with patch.object(httpx.HTTPTransport, "handle_request", side_effect=replies):
+                    with self.assertLogs("main", level="ERROR"):
+                        result = await self.post_visit()
+                self.assertEqual(result.status_code, status)
+                self.assertIn("Check History", result.json()["detail"])
