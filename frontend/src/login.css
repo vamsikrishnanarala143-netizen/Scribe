@@ -1,0 +1,161 @@
+@font-face {
+  font-family: Manrope;
+  font-style: normal;
+  font-weight: 200 800;
+  font-display: swap;
+  src: url("@fontsource-variable/manrope/files/manrope-latin-wght-normal.woff2") format("woff2");
+}
+
+.login-page {
+  --teal: #00796e;
+  --muted: #566f71;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  max-width: none;
+  min-height: 100vh;
+  min-height: 100svh;
+  padding: 28px 16px;
+  background: #cee7df;
+  color: #112f34;
+  font: 500 16px/1.5 Manrope, system-ui, sans-serif;
+}
+
+.login-page::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  background: url("./clinical-desk.webp") center / cover no-repeat;
+}
+
+.login-card {
+  width: min(100%, 456px);
+  padding: 40px 42px 32px;
+  border-radius: 26px;
+  background: #fff;
+  box-shadow: 0 24px 65px -18px #163e3c38, 0 4px 12px #173e3809;
+}
+
+.login-card header { text-align: center; }
+.login-card p { margin: 0; }
+.login-brand {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 11px;
+  font-size: 24px;
+  font-weight: 800;
+  letter-spacing: -1px;
+}
+.login-brand strong { color: var(--teal); font-weight: inherit; }
+.login-card h1 {
+  margin: 26px 0 6px;
+  font-size: 34px;
+  line-height: 1.25;
+  letter-spacing: -1.3px;
+  font-weight: 800;
+}
+.login-card header p { color: var(--muted); font-size: 15px; }
+
+.login-card form { display: grid; gap: 20px; margin-top: 30px; }
+.login-card label { margin: 0 0 8px; font-size: 14px; font-weight: 700; }
+.login-card svg { width: 20px; height: 20px; flex-shrink: 0; stroke-width: 1.85; }
+.login-field { position: relative; color: var(--muted); }
+.login-field > svg {
+  position: absolute;
+  left: 15px;
+  top: 50%;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+.login-field:focus-within > svg { color: var(--teal); }
+.login-field input {
+  height: 52px;
+  padding: 0 14px 0 46px;
+  border-radius: 11px;
+  border: 1px solid #c7d6d5;
+  font-weight: 500;
+  color: #112f34;
+}
+.login-field input[name=password] { padding-right: 50px; }
+.login-field input::placeholder { color: #62787c; font-size: 14px; }
+.login-field input:focus {
+  border-color: var(--teal);
+  outline: 3px solid #d3efea;
+}
+.login-card button:focus-visible { outline: 3px solid #168575; outline-offset: 3px; }
+.login-reveal {
+  display: grid;
+  place-items: center;
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+}
+.login-reveal:hover { color: var(--teal); background: #eef8f6; }
+.login-submit {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 6px;
+  min-height: 52px;
+  border-radius: 11px;
+  font-weight: 750;
+  background: var(--teal);
+  box-shadow: 0 5px 13px #006b6026;
+}
+.login-submit:hover { background: #006c62; }
+.login-submit:active { background: #005950; }
+.login-submit:disabled { cursor: wait; opacity: .8; }
+.login-error {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  color: #a3292b;
+}
+.login-card .login-notice {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  border-top: 1px solid #e0ebea;
+  margin-top: 28px;
+  padding-top: 22px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.login-notice svg { width: 17px; height: 17px; color: var(--teal); }
+
+@media (prefers-reduced-motion: no-preference) {
+  .login-spinner { animation: login-spin .9s linear infinite; }
+  @keyframes login-spin { to { transform: rotate(360deg); } }
+}
+
+/* Keep the instruments at the top and bottom of a portrait screen. */
+@media (max-aspect-ratio: 1/1) {
+  .login-page::before {
+    inset: 50% auto auto 50%;
+    width: max(100svh, 650px);
+    height: 100vw;
+    transform: translate(-50%, -50%) rotate(90deg);
+  }
+}
+
+@media (max-width: 500px), (max-height: 650px) {
+  .login-page { padding-block: 16px; }
+  .login-card { padding: 28px clamp(20px, 6vw, 32px) 24px; border-radius: 21px; }
+  .login-card h1 { font-size: 29px; margin-top: 20px; }
+  .login-card header p { font-size: 14px; }
+  .login-card form { margin-top: 22px; gap: 16px; }
+  .login-card .login-notice { margin-top: 22px; padding-top: 18px; font-size: 12px; }
+}

@@ -3,28 +3,7 @@ import { createRoot } from "react-dom/client";
 import { api, downloadPdf } from "./api";
 import Scribe from "./Scribe";
 import "./styles.css";
-
-function Login({ onDone }) {
-  const [f, setF] = useState({ username: "", password: "" });
-  const [error, setError] = useState("");
-  const submit = async (e) => {
-    e.preventDefault();
-    try { sessionStorage.token = (await api("/login", { method: "POST", body: f })).token; onDone(); }
-    catch (err) { setError(err.message); }
-  };
-  return (
-    <main><h1>Clinic Scribe</h1>
-      <form onSubmit={submit}>
-        {["username", "password"].map((k) => (
-          <label key={k}>{k}<input type={k === "password" ? k : "text"} value={f[k]} onChange={(e) => setF({ ...f, [k]: e.target.value })} /></label>
-        ))}
-        <button>Log in</button>
-      </form>
-      <p>Demo only. Use fictional patient details and recordings.</p>
-      {error && <p className="warn">{error}</p>}
-    </main>
-  );
-}
+import Login from "./Login";
 
 function History() {
   const [q, setQ] = useState("");
