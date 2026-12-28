@@ -1,73 +1,100 @@
-import { useEffect, useState } from "react";
+import { useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { api, downloadPdf } from "./api";
-import Scribe from "./Scribe";
+import { AudioLines, CircleHelp, History, LogOut, Mic, NotebookPen, Stethoscope, UserRound, X } from "lucide-react";
+import mark from "./clinic.svg";
 import "./styles.css";
 import Login from "./Login";
+import Scribe from "./Scribe";
+import Visits from "./Visits";
+import Doctor from "./Doctor";
+import { initials, useResource } from "./Workspace";
 
-function History() {
-  const [q, setQ] = useState("");
-  const [date, setDate] = useState("");
-  const [rows, setRows] = useState([]);
-  const [error, setError] = useState("");
-  useEffect(() => {
-    let live = true;
-    api(`/visits?${new URLSearchParams({ q, date })}`)
-      .then((r) => live && setRows(r)).catch((e) => live && setError(e.message));
-    return () => { live = false; };
-  }, [q, date]);
+const pages = [
+  { id: "scribe", label: "Scribe", icon: AudioLines },
+  { id: "history", label: "Visit history", icon: History },
+  { id: "doctor", label: "Doctor profile", icon: Stethoscope },
+];
+
+function Guide({ dialog }) {
   return (
-    <><h1>History</h1>
-      <div className="row">
-        <input placeholder="Patient name or diagnosis" value={q} onChange={(e) => setQ(e.target.value)} />
-        <input type="date" aria-label="Visit date" value={date} onChange={(e) => setDate(e.target.value)} />
+    <dialog ref={dialog} aria-labelledby="guide-title" className="guide"
+      onClick={e => { if (e.target === dialog.current) dialog.current.close(); }}>
+      <div>
+        <header className="panel-head">
+          <h2 id="guide-title">How to use Clinic Scribe</h2>
+          <button className="icon-button" aria-label="Close guide" onClick={() => dialog.current.close()}><X /></button>
+        </header>
+        <h3><UserRound /> Enter patient details</h3>
+        <p>Use fictional details and recordings only. Add a name and age, then confirm consent before recording.</p>
+        <h3><Mic /> Record the consultation</h3>
+        <p>Allow microphone access when prompted. Pause for interruptions. Stop to send audio for transcription and create a draft.</p>
+        <h3><NotebookPen /> Review and save</h3>
+        <p>Compare the draft with the transcript. Check medicines, doses and any flagged details. Approve the visit to save it and download the PDF.</p>
+        <p className="guide-note">You can check your history or profile while reviewing a draft. Refreshing or signing out discards unsaved drafts.</p>
       </div>
-      {error && <p className="warn">{error}</p>}
-      {!rows.length && <p>No visits found.</p>}
-      {rows.map((v) => (
-        <div className="med" key={v.id}>
-          <p><b>{v.patient_name}</b>, {v.visit_date}<br />{v.diagnosis}</p>
-          <button onClick={() => downloadPdf(v.id).catch((e) => setError(e.message))}>Download PDF</button>
+    </dialog>
+  );
+}
+
+function Workspace({ onLogout }) {
+  const [page, setPage] = useState("scribe");
+  const [recording, setRecording] = useState(false);
+  const profile = useResource("/doctor");
+  const guide = useRef(null);
+  const doctor = profile.data?.name?.trim();
+
+  function navigate(next) {
+    setPage(next);
+    window.scrollTo(0, 0);
+  }
+
+  return (
+    <div className="workspace">
+      <header className="topbar">
+        <div className="topbar-inner">
+          <button className="brand" onClick={() => navigate("scribe")}>
+            <img src={mark} width="38" height="38" alt="" />
+            <span>Clinic <strong>Scribe</strong></span>
+          </button>
+          <nav aria-label="Workspace">
+            {pages.map(({ id, label, icon: Icon }) => (
+              <button key={id} aria-label={label} aria-current={page === id ? "page" : undefined} onClick={() => navigate(id)}>
+                <Icon />{label}
+                {id === "scribe" && recording && <span className="live-dot" aria-label="Recording session in progress" />}
+              </button>
+            ))}
+          </nav>
+          <div className="topbar-actions">
+            <button className="icon-button" aria-label="How to use Clinic Scribe" title="How to use Clinic Scribe"
+              onClick={() => guide.current.showModal()}><CircleHelp /></button>
+            <button className="account" aria-label="Open doctor profile" onClick={() => navigate("doctor")}>
+              <span className="avatar">{doctor ? initials(doctor.replace(/^dr\.?\s+/i, "")) : <UserRound />}</span>
+              <span className="account-name">{doctor || "Doctor"}</span>
+            </button>
+            <button className="icon-button" aria-label="Log out" title="Log out" onClick={onLogout}><LogOut /></button>
+          </div>
         </div>
-      ))}
-    </>
-  );
-}
-
-function About() {
-  const [d, setD] = useState(null);
-  const [msg, setMsg] = useState("");
-  useEffect(() => { api("/doctor").then(setD).catch((e) => setMsg(e.message)); }, []);
-  if (!d) return <p>{msg || "Loading…"}</p>;
-  return (
-    <><h1>About Doctor</h1>
-      {["name", "qualification", "registration", "clinic", "address", "phone", "timings"].map((k) => (
-        <label key={k}>{k}<input value={d[k] || ""} onChange={(e) => { setD({ ...d, [k]: e.target.value }); setMsg(""); }} /></label>
-      ))}
-      <button onClick={() => api("/doctor", { method: "PUT", body: d }).then(() => setMsg("Saved")).catch((e) => setMsg(e.message))}>Save</button>
-      <p role="status">{msg}</p>
-    </>
-  );
-}
-
-const PAGES = { Scribe, History, "About Doctor": About };
-function App() {
-  const [auth, setAuth] = useState(!!sessionStorage.token);
-  const [page, setPage] = useState("Scribe");
-  if (!auth) return <Login onDone={() => setAuth(true)} />;
-  return (
-    <div className="app">
-      <nav>
-        {Object.keys(PAGES).map((n) => <button key={n} className={n === page ? "on" : ""} onClick={() => setPage(n)}>{n}</button>)}
-        <button onClick={() => { sessionStorage.clear(); setAuth(false); }}>Log out</button>
-      </nav>
-      {/* Scribe stays mounted so an unsaved draft survives page switches */}
-      <main>
-        <div hidden={page !== "Scribe"}><Scribe /></div>
-        {page === "History" && <History />}
-        {page === "About Doctor" && <About />}
+      </header>
+      <main className="workspace-main">
+        {/* Keep the active recorder and draft when visiting other pages. */}
+        <div hidden={page !== "scribe"}>
+          <Scribe active={page === "scribe"} onRecording={setRecording} onHistory={() => navigate("history")} />
+        </div>
+        {page === "history" && <Visits />}
+        {page === "doctor" && <Doctor profile={profile} />}
       </main>
+      <Guide dialog={guide} />
     </div>
   );
 }
+
+function App() {
+  const [auth, setAuth] = useState(!!sessionStorage.token);
+  function logOut() {
+    sessionStorage.removeItem("token");
+    setAuth(false);
+  }
+  return auth ? <Workspace onLogout={logOut} /> : <Login onDone={() => setAuth(true)} />;
+}
+
 createRoot(document.getElementById("root")).render(<App />);

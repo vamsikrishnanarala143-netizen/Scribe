@@ -1,110 +1,191 @@
 import { useEffect, useRef, useState } from "react";
-import { api, downloadPdf } from "./api";
+import { RotateCcw, UserRound } from "lucide-react";
+import { api } from "./api";
+import Recorder from "./Recorder";
+import Review from "./Review";
+import Visits from "./Visits";
+import { Notice, PageTitle, PanelTitle } from "./Workspace";
 
-const EMPTY = { name: "", age: "", sex: "Female", allergies: "" };
-const FIELDS = ["complaints", "findings", "diagnosis", "tests", "advice", "follow_up"];
-const MED = ["name", "dose", "frequency", "food", "duration"];
+const blank = { name: "", age: "", sex: "", allergies: "" };
+const release = stream => stream?.getTracks().forEach(track => track.stop());
 
-export default function Scribe() {
-  const [p, setP] = useState(EMPTY);
+export default function Scribe({ active, onRecording, onHistory }) {
+  const [patient, setPatient] = useState(blank);
   const [consent, setConsent] = useState(false);
-  const [rec, setRec] = useState(false);
-  const [secs, setSecs] = useState(0);
-  const [busy, setBusy] = useState(false);
+  const [device, setDevice] = useState("");
+  const [stage, setStage] = useState("idle");
   const [error, setError] = useState("");
+  const [elapsed, setElapsed] = useState(0);
   const [result, setResult] = useState(null);
-  const [checked, setChecked] = useState(false);
-  const [savedId, setSavedId] = useState("");
-  const recorder = useRef();
+  const recorder = useRef(null);
+  const mounted = useRef(true);
+  const startedAt = useRef(0);
+  const recordedMs = useRef(0);
+  const recording = stage === "recording" || stage === "paused";
 
+  useEffect(() => { onRecording(recording); }, [recording, onRecording]);
   useEffect(() => {
-    if (!rec) return;
-    const t = setInterval(() => setSecs((s) => s + 1), 1000);
-    return () => clearInterval(t);
-  }, [rec]);
-  useEffect(() => () => {
-    const r = recorder.current;
-    if (r?.state === "recording") { r.onstop = null; r.stop(); r.stream.getTracks().forEach((t) => t.stop()); }
+    if (stage !== "recording") return;
+    const id = setInterval(() => {
+      setElapsed(Math.floor((recordedMs.current + performance.now() - startedAt.current) / 1000));
+    }, 250);
+    return () => clearInterval(id);
+  }, [stage]);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      const r = recorder.current;
+      if (!r) return;
+      r.onstop = r.onerror = null;
+      if (r.state !== "inactive") r.stop();
+      release(r.stream);
+    };
   }, []);
 
-  const run = async (fn) => {
-    setBusy(true); setError("");
-    try { await fn(); } catch (e) { setError(e.message); }
-    setBusy(false);
-  };
+  function reset() {
+    setStage("idle");
+    setResult(null);
+    setPatient(blank);
+    setConsent(false);
+    setElapsed(0);
+    setError("");
+    window.scrollTo(0, 0);
+  }
 
-  const start = () => run(async () => {
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-    const r = new MediaRecorder(stream);
-    const chunks = [];
-    r.ondataavailable = (e) => chunks.push(e.data);
-    r.onstop = () => run(async () => {
-      stream.getTracks().forEach((t) => t.stop());
+  async function transcribe(r, chunks) {
+    release(r.stream);
+    recorder.current = null;
+    setStage("processing");
+    try {
       const form = new FormData();
       form.append("audio", new Blob(chunks, { type: r.mimeType }), "visit");
       form.append("consent", "true");
       setResult(await api("/transcribe", { method: "POST", body: form }));
-    });
-    r.start(); recorder.current = r;
-    setResult(null); setSavedId(""); setChecked(false); setSecs(0); setRec(true);
-  });
-  const stop = () => { setRec(false); recorder.current.stop(); };
+      setStage("review");
+    } catch (err) {
+      setStage("idle");
+      setElapsed(0);
+      setError(err.message);
+    }
+  }
 
-  const d = result?.draft;
-  const edit = (patch) => { setResult({ ...result, draft: { ...d, ...patch } }); setChecked(false); setSavedId(""); };
-  const meds = d?.medicines || [];
-  const editMed = (i, k, v) => edit({ medicines: meds.map((m, j) => (j === i ? { ...m, [k]: v } : m)) });
+  async function start(e) {
+    e.preventDefault();
+    if (stage !== "idle" || !consent) return;
+    if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) {
+      setError("This browser cannot record audio. Use a browser with microphone support over HTTPS.");
+      return;
+    }
+    setError("");
+    setStage("requesting");
+    let stream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: device ? { deviceId: device } : true });
+      if (!mounted.current) { release(stream); return; }
+      const r = new MediaRecorder(stream);
+      const chunks = [];
+      r.ondataavailable = event => chunks.push(event.data);
+      r.onstop = () => transcribe(r, chunks);
+      r.onerror = () => {
+        r.onstop = null;
+        release(stream);
+        recorder.current = null;
+        setStage("idle");
+        setElapsed(0);
+        setError("Recording was interrupted. Check your microphone and try again.");
+      };
+      r.start();
+      recorder.current = r;
+      recordedMs.current = 0;
+      startedAt.current = performance.now();
+      setStage("recording");
+    } catch (err) {
+      release(stream);
+      setStage("idle");
+      setError(err.name === "NotAllowedError" ? "Allow microphone access in your browser to start recording."
+        : "Couldn’t open the microphone. Check your audio input and try again.");
+    }
+  }
 
-  const approve = () => run(async () => {
-    const { flags, ...record } = d;
-    const { id } = await api("/visits", { method: "POST", body: { ...record, patient: p, transcript: result.transcript } });
-    setSavedId(id);
-  });
+  function togglePause() {
+    const r = recorder.current;
+    if (r.state === "recording") {
+      r.pause();
+      recordedMs.current += performance.now() - startedAt.current;
+      setElapsed(Math.floor(recordedMs.current / 1000));
+      setStage("paused");
+    } else if (r.state === "paused") {
+      r.resume();
+      startedAt.current = performance.now();
+      setStage("recording");
+    }
+  }
+
+  function stop() {
+    const r = recorder.current;
+    if (r.state === "inactive") return;
+    if (r.state === "recording") recordedMs.current += performance.now() - startedAt.current;
+    setElapsed(Math.floor(recordedMs.current / 1000));
+    setStage("processing");
+    r.stop();
+  }
+
+  function update(e) {
+    setPatient({ ...patient, [e.target.name]: e.target.value });
+  }
+
+  if (result) return (
+    <Review patient={{ ...patient, name: patient.name.trim(), sex: patient.sex || "Not specified" }}
+      result={result} seconds={elapsed} onNew={reset} />
+  );
 
   return (
     <>
-      <h1>Scribe</h1>
-      <fieldset disabled={rec || busy || !!result} style={{ border: 0, padding: 0 }}>
-        <div className="row">
-          {["name", "age", "allergies"].map((k) => (
-            <label key={k}>{k[0].toUpperCase() + k.slice(1)}
-              <input value={p[k]} onChange={(e) => setP({ ...p, [k]: e.target.value })} /></label>
-          ))}
-          <label>Sex<select value={p.sex} onChange={(e) => setP({ ...p, sex: e.target.value })}>
-            <option>Female</option><option>Male</option><option>Other</option></select></label>
-        </div>
-        <label><input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} />Patient consented to recording</label>
-      </fieldset>
-      {rec ? <button onClick={stop}>Stop ({Math.floor(secs / 60)}:{String(secs % 60).padStart(2, "0")})</button>
-        : !result && <button disabled={busy || !consent || !p.name || !p.age} onClick={start}>Start recording</button>}
-      {result && <button disabled={busy} onClick={() => { setResult(null); setP(EMPTY); setConsent(false); setSavedId(""); }}>New patient</button>}
-      {busy && <p role="status">Working…</p>}
-      {error && <p className="warn" role="alert">{error}</p>}
-      {d && (
-        <>
-          <details open><summary>Transcript</summary><p>{result.transcript}</p></details>
-          {d.flags?.filter(Boolean).map((f) => <p className="warn" key={f}>{f}</p>)}
-          {FIELDS.map((k) => (
-            <label key={k}>{k.replace("_", "-")}
-              <textarea value={d[k] || ""} onChange={(e) => edit({ [k]: e.target.value })} /></label>
-          ))}
-          <h2>Medicines</h2>
-          {meds.map((m, i) => (
-            <div className="med" key={i}>
-              <div className="row">{MED.map((k) => (
-                <input key={k} aria-label={k} placeholder={k} value={m[k] || ""} onChange={(e) => editMed(i, k, e.target.value)} />
-              ))}</div>
-              <p>Heard: {m.source || "Added by doctor"}</p>
-              <button onClick={() => edit({ medicines: meds.filter((_, j) => j !== i) })}>Remove</button>
-            </div>
-          ))}
-          <button onClick={() => edit({ medicines: [...meds, {}] })}>Add medicine</button>
-          <label><input type="checkbox" checked={checked} onChange={(e) => setChecked(e.target.checked)} />I have checked the record, medicines and doses</label>
-          {savedId
-            ? <button onClick={() => run(() => downloadPdf(savedId))}>Download PDF</button>
-            : <button disabled={!checked || busy} onClick={approve}>Approve and save</button>}
-        </>
-      )}
+      <PageTitle>{recording ? "Consultation in progress" : stage === "processing" ? "Preparing your draft" : "New consultation"}</PageTitle>
+      <form className="consultation" onSubmit={start}>
+        <fieldset className="panel patient" disabled={stage !== "idle"} aria-label="Patient details">
+          <PanelTitle icon={UserRound} action={
+            <button type="button" className="text-button clear" onClick={reset}
+              disabled={!consent && !Object.values(patient).some(Boolean)}><RotateCcw /> Clear</button>
+          }>Patient details</PanelTitle>
+          <label>Patient name <span className="required">*</span>
+            <input name="name" autoComplete="off" value={patient.name} onChange={update} placeholder="Enter full name"
+              required pattern=".*\S.*" title="Enter the patient's name" />
+          </label>
+          <div className="demographics">
+            <label>Age <span className="required">*</span>
+              <span className="age-field">
+                <input name="age" type="number" inputMode="numeric" min="0" required value={patient.age}
+                  onChange={update} placeholder="Age" />
+                <span>years</span>
+              </span>
+            </label>
+            <fieldset className="sex-options">
+              <legend>Sex</legend>
+              <div>
+                {["Female", "Male", "Other"].map(value => (
+                  <label key={value}>
+                    <input type="radio" name="sex" value={value} checked={patient.sex === value} onChange={update} />
+                    <span>{value}</span>
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+          </div>
+          <label>Allergies <span className="optional">(optional)</span>
+            <input name="allergies" autoComplete="off" value={patient.allergies} onChange={update} placeholder="List known allergies" />
+          </label>
+          <label className="check-row">
+            <input type="checkbox" checked={consent} required onChange={e => setConsent(e.target.checked)} />
+            Patient consented to recording
+          </label>
+        </fieldset>
+        <Recorder recorder={recorder.current} elapsed={elapsed} device={device} onDevice={setDevice}
+          togglePause={togglePause} stop={stop} stage={stage} />
+      </form>
+      <Notice message={error} />
+      {active && stage === "idle" && <Visits onHistory={onHistory} />}
     </>
   );
 }

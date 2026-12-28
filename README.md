@@ -45,8 +45,8 @@ Set **only** `VITE_API_URL` to the Railway public HTTPS origin, for example `htt
 ### 4. Connect and verify
 
 1. Set Railway's `FRONTEND_ORIGIN` to the Vercel production URL, including `https://`. Apply the change and redeploy the API. Only this origin is allowed by the browser CORS configuration.
-2. Open the Vercel URL, log in with the credentials from Railway and save a fictional doctor profile. Reload **About Doctor** to verify the database connection.
-3. Allow microphone access, record a short fictional visit, review the draft, then save it and download the PDF from **History**. This step calls Deepgram and Groq. The health check alone does not test provider keys.
+2. Open the Vercel URL, log in with the credentials from Railway and save a fictional profile under **Doctor profile**. Refresh the page and reopen **Doctor profile** to verify the saved details.
+3. Under **Scribe**, enter a fictional name and age, confirm consent and select **Start recording**. Allow microphone access, record a short fictional visit, review the draft, then save it and download the PDF from **Visit history**. This step calls Deepgram and Groq. The health check alone does not test provider keys.
 
 If the API domain changes, update `VITE_API_URL` and rebuild on Vercel. If the frontend domain changes, update `FRONTEND_ORIGIN` and redeploy on Railway.
 

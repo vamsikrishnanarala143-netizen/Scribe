@@ -1,16 +1,20 @@
 const BASE = import.meta.env.VITE_API_URL;
-export async function api(path, { method = "GET", body, blob } = {}) {
+export async function api(path, { method = "GET", body, blob, signal } = {}) {
   const isForm = body instanceof FormData;
   const res = await fetch(BASE + path, {
     method,
+    signal,
     headers: {
       Authorization: `Bearer ${sessionStorage.token || ""}`,
       ...(body && !isForm && { "Content-Type": "application/json" }),
     },
     body: isForm ? body : body && JSON.stringify(body),
   });
-  if (res.status === 401 && path !== "/login") { sessionStorage.clear(); location.reload(); }
-  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || "Request failed");
+  if (res.status === 401 && path !== "/login") { sessionStorage.removeItem("token"); location.reload(); }
+  if (!res.ok) {
+    const { detail } = await res.json().catch(() => ({}));
+    throw new Error(typeof detail === "string" ? detail : "Request failed. Please try again.");
+  }
   return blob ? res.blob() : res.json();
 }
 export async function downloadPdf(id) {
