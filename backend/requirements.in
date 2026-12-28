@@ -4,5 +4,5 @@ python-multipart
 python-dotenv
 httpx
 supabase
-fpdf2
+reportlab
 tzdata

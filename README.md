@@ -77,4 +77,6 @@ Run `.\.venv\Scripts\python.exe -m unittest -v` inside `backend` for offline che
 
 ## Data flow and limits
 
-Recording stops before the app sends audio to Deepgram. The app does not save audio in Supabase. It sends the transcript to Groq and stores the transcript with the approved record in Supabase. Refreshing the page discards unsaved drafts. PDF output uses Latin-1 fonts.
+Recording stops before the app sends audio to Deepgram. The app does not save audio in Supabase. It sends the transcript to Groq and stores the transcript with the approved record in Supabase. Refreshing the page discards unsaved drafts.
+
+Download an A4 consultation summary from **Visit history**. The API generates each PDF on demand using the doctor and clinic details saved with the visit. Missing profile fields are omitted. The transcript and draft flags stay out of the PDF. The embedded Bitstream Vera fonts work best for Latin-script reports.

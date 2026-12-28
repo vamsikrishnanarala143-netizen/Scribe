@@ -4,6 +4,7 @@
 .vercel/
 .railway/
 .cache/
+/output/pdf/
 *.log
 *.pem
 *.key

@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import secrets
 import unittest
 from unittest.mock import patch
@@ -118,3 +119,28 @@ class DeploymentTests(unittest.IsolatedAsyncioTestCase):
                         result = await self.post_visit()
                 self.assertEqual(result.status_code, status)
                 self.assertIn("Check History", result.json()["detail"])
+
+    async def test_saved_visit_pdf_with_sparse_profile_and_long_list(self):
+        login = await self.client.post("/login", json=self.login)
+        headers = {"Authorization": "Bearer " + login.json()["token"]}
+        path = "/visits/00000000-0000-4000-8000-000000000001/pdf"
+        self.assertEqual((await self.client.get(path)).status_code, 401)
+        for count in (0, 40):
+            record = {
+                "patient": {"name": "Test & Example", "age": 0},
+                "doctor": {} if not count else {"clinic": "Example clinic", "name": "Test doctor"},
+                "findings": "Example < 5\nSecond line",
+                "medicines": [{"name": f"Sample {i}", "dose": "Sample only"} for i in range(count)],
+            }
+            with self.subTest(count=count), patch("main.query_data", return_value=[{"record": record}]) as query:
+                result = await self.client.get(path, headers=headers)
+                query.assert_called_once()
+                self.assertEqual(result.status_code, 200)
+                self.assertEqual(result.headers["content-type"], "application/pdf")
+                self.assertTrue(result.content.startswith(b"%PDF-"))
+                self.assertTrue(result.content.rstrip().endswith(b"%%EOF"))
+                pages = re.findall(rb"/Type\s*/Page\b", result.content)
+                if count:
+                    self.assertGreater(len(pages), 1)
+                else:
+                    self.assertEqual(len(pages), 1)
