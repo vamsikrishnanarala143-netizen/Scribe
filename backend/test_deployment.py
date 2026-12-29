@@ -144,3 +144,51 @@ class DeploymentTests(unittest.IsolatedAsyncioTestCase):
                     self.assertGreater(len(pages), 1)
                 else:
                     self.assertEqual(len(pages), 1)
+
+    async def test_trash_and_restore_only_change_one_timestamp(self):
+        visit_id = "00000000-0000-4000-8000-000000000002"
+        url = f"/visits/{visit_id}/trash"
+        self.assertEqual((await self.client.put(url, json={"trashed": True})).status_code, 401)
+        login = await self.client.post("/login", json=self.login)
+        self.client.headers["Authorization"] = "Bearer " + login.json()["token"]
+        self.assertEqual((await self.client.put(url, json={"trashed": "true"})).status_code, 422)
+        self.assertEqual((await self.client.put("/visits/all/trash", json={"trashed": True})).status_code, 422)
+        for trashed in (True, False):
+            reply = httpx.Response(200, json=[{"id": visit_id}])
+            with patch.object(httpx.HTTPTransport, "handle_request", return_value=reply) as send:
+                result = await self.client.put(url, json={"trashed": trashed})
+            self.assertEqual(result.json(), {"id": visit_id, "trashed": trashed})
+            send.assert_called_once()
+            request = send.call_args.args[0]
+            self.assertEqual((request.method, request.url.path), ("PATCH", "/rest/v1/visits"))
+            self.assertEqual(request.url.params["id"], "eq." + visit_id)
+            self.assertEqual(request.url.params["select"], "id")
+            payload = json.loads(request.content)
+            self.assertEqual(list(payload), ["trashed_at"])
+            self.assertEqual(payload["trashed_at"] is not None, trashed)
+        with patch.object(httpx.HTTPTransport, "handle_request", return_value=httpx.Response(200, json=[])):
+            self.assertEqual((await self.client.put(url, json={"trashed": True})).status_code, 404)
+
+    async def test_trash_filter_and_unavailable_pdf(self):
+        login = await self.client.post("/login", json=self.login)
+        self.client.headers["Authorization"] = "Bearer " + login.json()["token"]
+        paths = [("/visits?q=test", 200, "is.null"), ("/visits?trash=true", 200, "not.is.null"),
+                 ("/visits/00000000-0000-4000-8000-000000000002/pdf", 404, "is.null")]
+        for path, status, condition in paths:
+            with patch.object(httpx.HTTPTransport, "handle_request", return_value=httpx.Response(200, json=[])) as send:
+                result = await self.client.get(path)
+            self.assertEqual(result.status_code, status)
+            self.assertEqual(send.call_args.args[0].url.params["trashed_at"], condition)
+
+    async def test_history_and_pdf_before_trash_migration(self):
+        login = await self.client.post("/login", json=self.login)
+        self.client.headers["Authorization"] = "Bearer " + login.json()["token"]
+        missing = {"code": "42703", "message": "column visits.trashed_at does not exist"}
+        for path, rows in [("/visits", [{"patient_name": "Example"}]),
+                           ("/visits/00000000-0000-4000-8000-000000000002/pdf", [{"record": {}}])]:
+            responses = [httpx.Response(400, json=missing), httpx.Response(200, json=rows)]
+            with patch.object(httpx.HTTPTransport, "handle_request", side_effect=responses) as send:
+                result = await self.client.get(path)
+            self.assertEqual(result.status_code, 200)
+            self.assertNotIn("trashed_at", str(send.call_args.args[0].url))
+            self.assertEqual(send.call_count, 2)

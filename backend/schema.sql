@@ -16,3 +16,7 @@ alter table public.visits enable row level security;
 revoke all on table public.doctor, public.visits from anon, authenticated;
 grant select, insert, update on table public.doctor to service_role;
 grant select, insert on table public.visits to service_role;
+
+-- Reversible removal. The API only needs to change the visibility timestamp.
+alter table public.visits add column if not exists trashed_at timestamptz;
+grant update (trashed_at) on table public.visits to service_role;

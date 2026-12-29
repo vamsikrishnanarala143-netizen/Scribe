@@ -13,7 +13,7 @@ const fields = [
 ];
 const medicineFields = [["name", "Medicine"], ["dose", "Dose"], ["frequency", "Frequency"], ["food", "Food"], ["duration", "Duration"]];
 
-export default function Review({ patient, result, seconds, onNew }) {
+export default function Review({ patient, result, seconds, onNew, trashed }) {
   const [draft, setDraft] = useState(result.draft);
   const [checked, setChecked] = useState(false);
   const [savedId, setSavedId] = useState("");
@@ -43,6 +43,16 @@ export default function Review({ patient, result, seconds, onNew }) {
   function newPatient() {
     if (savedId || window.confirm("Discard this unsaved draft and start a new consultation?")) onNew();
   }
+
+  if (savedId && trashed.has(savedId)) return (
+    <div className="review">
+      <PageTitle>Visit in Trash</PageTitle>
+      <section className="panel approval">
+        <p>Restore this visit from Trash in Visit history to download its PDF.</p>
+        <button className="primary" onClick={newPatient}><UserRoundPlus /> New patient</button>
+      </section>
+    </div>
+  );
 
   return (
     <div className="review">

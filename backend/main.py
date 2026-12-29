@@ -1,11 +1,11 @@
 import hashlib, hmac, json, logging, os, re, time
-from datetime import datetime
+from datetime import datetime, timezone
 from urllib.parse import urlsplit
 from uuid import UUID
 from zoneinfo import ZoneInfo
 import httpx
 from dotenv import load_dotenv
-from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Response, UploadFile
+from fastapi import Body, Depends, FastAPI, File, Form, Header, HTTPException, Response, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from supabase import PostgrestAPIError, create_client
 from pdf import build_pdf
@@ -103,7 +103,7 @@ def transcribe(audio: UploadFile = File(...), consent: bool = Form(...)):
         raise HTTPException(502, "Transcription service failed. Try again.")
     return {"transcript": text, "draft": draft}
 
-def query_data(query, operation: str, *, saving_visit: bool = False):
+def query_data(query, operation: str, *, saving_visit: bool = False, legacy_read=None):
     """Return safe errors through FastAPI so the browser can read them across origins."""
     if supabase_key.startswith("sb_publishable_"):
         raise HTTPException(503, "The backend needs a Supabase secret key. Check SUPABASE_SECRET_KEY.")
@@ -112,6 +112,9 @@ def query_data(query, operation: str, *, saving_visit: bool = False):
     except PostgrestAPIError as exc:
         # Supabase error details can contain the whole record. Never echo or log them.
         code = str(exc.code or "")
+        # Keep older installations readable until the additive Trash migration is applied.
+        if legacy_read and code in {"42703", "PGRST204"} and "trashed_at" in (exc.message or ""):
+            return query_data(legacy_read(), operation)
         if not re.fullmatch(r"PGRST\d{3}|[0-9A-Z]{5}", code):
             code = "unknown"
         logger.error("Supabase error while %s (code=%s)", operation, code)
@@ -163,19 +166,37 @@ def save_visit(record: dict):
     return {"id": rows[0]["id"]}
 
 @app.get("/visits", dependencies=[Depends(auth)])
-def visits(q: str = "", date: str = ""):
-    query = db.table("visits").select("id,visit_date,patient_name,diagnosis")
+def visits(q: str = "", date: str = "", trash: bool = False):
     q = re.sub(r"[^\w ]", "", q).strip()
-    if q:
-        query = query.or_(f"patient_name.ilike.%{q}%,diagnosis.ilike.%{q}%")
-    if date:
-        query = query.eq("visit_date", date)
-    return query_data(query.order("created_at", desc=True).limit(100), "loading visit history")
+
+    def listing(legacy=False):
+        columns = "id,visit_date,patient_name,diagnosis"
+        query = db.table("visits").select(columns if legacy else columns + ",trashed_at")
+        if not legacy:
+            query = (query.not_ if trash else query).is_("trashed_at", "null")
+        if q:
+            query = query.or_(f"patient_name.ilike.%{q}%,diagnosis.ilike.%{q}%")
+        if date:
+            query = query.eq("visit_date", date)
+        return query.order("trashed_at" if trash and not legacy else "created_at", desc=True).limit(100)
+
+    return query_data(listing(), "loading visit history", legacy_read=lambda: listing(legacy=True))
+
+@app.put("/visits/{visit_id}/trash", dependencies=[Depends(auth)])
+def set_visit_trash(visit_id: UUID, trashed: bool = Body(..., embed=True, strict=True)):
+    timestamp = datetime.now(timezone.utc).isoformat() if trashed else None
+    query = db.table("visits").update({"trashed_at": timestamp}).eq("id", str(visit_id)).select("id")
+    rows = query_data(query, "moving visit to Trash" if trashed else "restoring visit")
+    if not rows:
+        raise HTTPException(404, "Visit not found")
+    return {"id": rows[0]["id"], "trashed": trashed}
 
 @app.get("/visits/{visit_id}/pdf", dependencies=[Depends(auth)])
 def pdf(visit_id: UUID):
-    query = db.table("visits").select("record").eq("id", str(visit_id))
-    rows = query_data(query, "loading the visit for PDF")
+    def lookup():
+        return db.table("visits").select("record").eq("id", str(visit_id))
+
+    rows = query_data(lookup().is_("trashed_at", "null"), "loading the visit for PDF", legacy_read=lookup)
     if not rows:
         raise HTTPException(404, "Visit not found")
     return Response(build_pdf(rows[0]["record"]), media_type="application/pdf")

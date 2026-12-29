@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { CalendarDays, CircleAlert, LoaderCircle, RotateCw } from "lucide-react";
 import { api } from "./api";
 
@@ -56,5 +56,6 @@ export function useResource(path, delay = 0) {
       controller.abort();
     };
   }, [path, delay, version]);
-  return { ...state, retry: () => setVersion(v => v + 1), update: data => setState({ data }) };
+  const retry = useCallback(() => setVersion(v => v + 1), []);
+  return { ...state, retry, update: data => setState({ data }) };
 }

@@ -80,3 +80,16 @@ Run `.\.venv\Scripts\python.exe -m unittest -v` inside `backend` for offline che
 Recording stops before the app sends audio to Deepgram. The app does not save audio in Supabase. It sends the transcript to Groq and stores the transcript with the approved record in Supabase. Refreshing the page discards unsaved drafts.
 
 Download an A4 consultation summary from **Visit history**. The API generates each PDF on demand using the doctor and clinic details saved with the visit. Missing profile fields are omitted. The transcript and draft flags stay out of the PDF. The embedded Bitstream Vera fonts work best for Latin-script reports.
+
+## Visit history and Trash
+
+**Delete** moves a visit and its PDF to **Trash** after confirmation. Use **Restore** to return it to history. No clinical data is erased and files on a device are unaffected.
+
+For existing Supabase projects, run these two statements once in the SQL editor to enable shared Trash. New projects already include them in [schema.sql](backend/schema.sql).
+
+```sql
+alter table public.visits add column if not exists trashed_at timestamptz;
+grant update (trashed_at) on table public.visits to service_role;
+```
+
+Until the column exists, Trash hides visit IDs only in the current browser. Clearing site data or enabling shared Trash makes locally hidden visits visible again. Once enabled, Trash applies to everyone with the shared login. The API excludes those visits from normal history and blocks PDF downloads until restored.

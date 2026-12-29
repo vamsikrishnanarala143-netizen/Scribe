@@ -9,7 +9,7 @@ import { Notice, PageTitle, PanelTitle } from "./Workspace";
 const blank = { name: "", age: "", sex: "", allergies: "" };
 const release = stream => stream?.getTracks().forEach(track => track.stop());
 
-export default function Scribe({ active, onRecording, onHistory }) {
+export default function Scribe({ active, onRecording, onHistory, trashed }) {
   const [patient, setPatient] = useState(blank);
   const [consent, setConsent] = useState(false);
   const [device, setDevice] = useState("");
@@ -137,7 +137,7 @@ export default function Scribe({ active, onRecording, onHistory }) {
 
   if (result) return (
     <Review patient={{ ...patient, name: patient.name.trim(), sex: patient.sex || "Not specified" }}
-      result={result} seconds={elapsed} onNew={reset} />
+      result={result} seconds={elapsed} onNew={reset} trashed={trashed} />
   );
 
   return (

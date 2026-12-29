@@ -39,9 +39,19 @@ function Guide({ dialog }) {
 function Workspace({ onLogout }) {
   const [page, setPage] = useState("scribe");
   const [recording, setRecording] = useState(false);
+  const [trashed, setTrashed] = useState(new Set());
   const profile = useResource("/doctor");
   const guide = useRef(null);
   const doctor = profile.data?.name?.trim();
+
+  function onVisitChange(id, removed) {
+    setTrashed(previous => {
+      const next = new Set(previous);
+      if (removed) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  }
 
   function navigate(next) {
     setPage(next);
@@ -78,9 +88,10 @@ function Workspace({ onLogout }) {
       <main className="workspace-main">
         {/* Keep the active recorder and draft when visiting other pages. */}
         <div hidden={page !== "scribe"}>
-          <Scribe active={page === "scribe"} onRecording={setRecording} onHistory={() => navigate("history")} />
+          <Scribe active={page === "scribe"} onRecording={setRecording} onHistory={() => navigate("history")}
+            trashed={trashed} />
         </div>
-        {page === "history" && <Visits />}
+        {page === "history" && <Visits onChange={onVisitChange} />}
         {page === "doctor" && <Doctor profile={profile} />}
       </main>
       <Guide dialog={guide} />

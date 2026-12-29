@@ -251,6 +251,23 @@ label { display: block; }
 .visits-table tr:nth-child(3n+3) .avatar { background: #fff0e2; color: #974f22; }
 .workspace .pdf-button { padding: 6px 12px; min-height: 34px; font-size: 13px; border-radius: 8px; gap: 7px; }
 .pdf-button svg { width: 16px; height: 16px; }
+.visit-actions { display: flex; justify-content: flex-end; gap: 9px; }
+.visits-table.history-table :is(th, td):last-child { width: 243px; }
+.workspace .delete-visit { color: #ac373c; border-color: #f1d6d6; }
+.workspace .delete-visit:hover:enabled { background: #fff1f1; }
+.trash-dialog .trash-patient { margin: 19px 0 11px; color: var(--ink); }
+.trash-dialog .row-actions { justify-content: flex-end; gap: 10px; margin-top: 24px; }
+.trash-dialog .panel-icon { color: #af3038; background: #ffe8e8; }
+.trash-dialog .primary.danger { background: #b42e3b; }
+.trash-dialog .primary.danger:hover:enabled { background: #912330; }
+.visits .trash-dialog .notice { margin: 12px 0 0; }
+.visits .local-trash, .history-feedback { margin: 0 var(--pad) 16px; font-size: 14px; }
+.history-feedback { padding: 12px 15px; background: #e8f8f3; border-radius: 10px; }
+@media (max-width: 980px) {
+  .delete-visit span { display: none; }
+  .workspace .delete-visit { padding-inline: 10px; }
+  .visits-table.history-table :is(th, td):last-child { width: 177px; }
+}
 
 /* Review and professional profile */
 .profile-layout { grid-template-columns: 1.6fr 1fr; align-items: start; }
@@ -331,6 +348,7 @@ label { display: block; }
   .visits-table :is(th, td) { padding-inline: 13px; }
   .visits-table th:nth-child(3) { width: 130px; }
   .visits-table :is(th, td):last-child { width: 107px; }
+  .visits-table.history-table :is(th, td):last-child { width: 158px; }
   .patient-name { gap: 8px; }
   .medicine-fields { grid-template-columns: repeat(2, 1fr); }
   .medicine-fields label:first-child { grid-column: 1 / -1; }
@@ -383,6 +401,12 @@ label { display: block; }
   .visits-table td { padding: 0; font-size: 13px; }
   .visits-table td:first-child { font-size: 15px; }
   .visits-table td:last-child { grid-column: 2; grid-row: 1 / span 3; align-self: center; width: auto; }
+  .visits-table.history-table td:last-child { width: auto; }
+  .workspace .trash-switch { padding-inline: 12px; min-height: 40px; font-size: 13px; }
+  .history-table .pdf-button { min-height: 40px; padding-inline: 10px; }
+  .visit-actions { gap: 6px; }
+  .trash-dialog > div { padding: 20px; }
+  .trash-dialog .row-actions button { padding-inline: 12px; }
   .visits-table .avatar { display: none; }
   .filters { flex-wrap: wrap; padding-block: 16px; }
   .search { flex: 1 0 100%; }
